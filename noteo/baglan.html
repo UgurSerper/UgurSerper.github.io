@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://ugtopluceiyvtligdixq.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Noteo · Bağlantı izni</title>
+<style>
+  :root { --navy:#16213F; --paper:#F7F3EA; --ink:#1A1714; --yellow:#F6CF3E; --tomato:#F2B5A7; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--navy); color:var(--ink); font:17px/1.55 "Courier New", ui-monospace, monospace; }
+  main { max-width:520px; margin:40px auto; padding:28px 24px; background:var(--paper);
+         border:2px solid var(--ink); box-shadow:6px 6px 0 #060A16; }
+  h1 { font:700 36px/1.1 Impact, "Arial Narrow", sans-serif; text-transform:uppercase; margin:0 0 12px; }
+  label { display:block; margin:14px 0; }
+  input { display:block; width:100%; margin-top:4px; padding:12px; font:inherit; border:2px solid var(--ink); background:#fff; color:var(--ink); }
+  button { width:100%; min-height:48px; margin-top:12px; font:700 20px Impact, "Arial Narrow", sans-serif;
+           text-transform:uppercase; color:var(--ink); background:var(--yellow); border:2px solid var(--ink); cursor:pointer; }
+  button.ikinci { background:var(--paper); }
+  button:disabled { opacity:.5; cursor:wait; }
+  input:focus-visible, button:focus-visible { outline:3px solid #2F5FD0; outline-offset:2px; }
+  .adres { background:var(--yellow); border:1.5px solid var(--ink); padding:8px 10px; overflow-wrap:anywhere; font-weight:700; }
+  #hata { background:var(--tomato); border:1.5px solid var(--ink); padding:8px 10px; }
+  [hidden] { display:none !important; }
+  @media (max-width:560px) { main { margin:16px; padding:22px 16px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="baslik">Noteo'ya bağlan</h1>
+  <p id="hata" role="alert" hidden></p>
+  <p id="durum" role="status" hidden></p>
+
+  <form id="giris" hidden>
+    <p>Bir yapay zekâ uygulaması Noteo'na bağlanmak istiyor. Önce Noteo hesabınla giriş yap; izni sonraki adımda vereceksin.</p>
+    <label>E-posta <input id="eposta" type="email" autocomplete="username" required></label>
+    <label>Şifre <input id="sifre" type="password" autocomplete="current-password" required></label>
+    <button>Giriş yap</button>
+    <p>Bağlantıyı sen başlatmadıysan bu sayfayı kapat. Şifren bağlanan uygulamaya gitmez.</p>
+  </form>
+
+  <section id="izin" hidden>
+    <p><strong id="ad"></strong> adıyla bir uygulama <strong id="hesap"></strong> hesabına bağlanmak istiyor.</p>
+    <p>İzin verirsen şu adrese dönülecek:</p>
+    <p class="adres" id="adres"></p>
+    <p>Uygulamanın adı doğrulanmaz, adresi doğrulanır. Adresi tanımıyorsan izin verme.</p>
+    <p><strong>Yapabilecekleri:</strong> notlarını, günlük notlarını, defterlerini, sözlerini, rutinlerini ve projelerini okuyup değiştirmek, çöp kutusuna taşımak. Okuduğu içerik o yapay zekâ şirketine gider.</p>
+    <p><strong>Yapamayacakları:</strong> hesabını veya şifreni değiştirmek, hesabını silmek, notlarını kalıcı silmek, fotoğraflarını açmak.</p>
+    <button id="ver">İzin ver</button>
+    <button id="reddet" class="ikinci">Reddet</button>
+    <p>İzni istediğin zaman Noteo'da Ayarlar → Yapay zekâ bölümünden kaldırabilirsin.</p>
+  </section>
+</main>
+<script>
+"use strict";
+(() => {
+  const AUTH = "https://ugtopluceiyvtligdixq.supabase.co/auth/v1";
+  const KEY = "sb_publishable_vaZTduZnC63k_JfvZqX7Fg_uq3ujNG_";
+  const $ = (id) => document.getElementById(id);
+  const id = new URLSearchParams(location.search).get("authorization_id") || "";
+  let token = null;   // yalnız bellekte; sayfa kapanınca gider
+
+  function fail(text) { $("hata").textContent = text; $("hata").hidden = false; $("durum").hidden = true; }
+  function busy(on) { document.querySelectorAll("button").forEach((b) => { b.disabled = on; }); if (on) $("hata").hidden = true; }
+
+  async function call(method, path, body) {
+    let response;
+    try {
+      response = await fetch(AUTH + path, {
+        method,
+        headers: { apikey: KEY, "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch { throw new Error("Bağlantı yok. İnternetini kontrol edip tekrar dene."); }
+    const data = await response.json().catch(() => ({}));
+    if (response.ok) return data;
+    const code = data.error_code || "";
+    if (code === "invalid_credentials") throw new Error("E-posta veya şifre hatalı.");
+    if (code === "email_not_confirmed") throw new Error("E-posta adresin henüz doğrulanmadı.");
+    if (response.status === 429) throw new Error("Çok fazla deneme yapıldı. Biraz bekleyip tekrar dene.");
+    throw new Error("Bağlantı isteği geçersiz veya süresi dolmuş. Yapay zekâ uygulamasından yeniden başlat.");
+  }
+
+  /** Yalnız https ve bu bilgisayardaki uygulamalar (Claude Code gibi). */
+  function safe(text) {
+    const url = new URL(text);
+    const local = url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !local) throw new Error("Dönüş adresi güvenli değil; bağlantı durduruldu.");
+    return url;
+  }
+
+  function leave(data) {
+    const url = safe(data.redirect_url);
+    token = null;
+    $("izin").hidden = $("giris").hidden = true;
+    $("durum").textContent = "Uygulamaya dönülüyor…";
+    $("durum").hidden = false;
+    location.replace(url.href);
+  }
+
+  async function work(action) {
+    busy(true);
+    try { await action(); } catch (error) { fail(error.message); } finally { busy(false); }
+  }
+
+  // Sayfa başka bir sitenin içine gömülürse (tıklama tuzağı) çalışmaz.
+  if (window.top !== window.self) return fail("Bu sayfa başka bir sitenin içinde açılamaz.");
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(id)) return fail("Bu sayfa bir yapay zekâ uygulamasından açılır. Adımlar Noteo'da: Ayarlar → Yapay zekâ.");
+  $("giris").hidden = false;
+
+  $("giris").addEventListener("submit", (event) => {
+    event.preventDefault();
+    work(async () => {
+      const session = await call("POST", "/token?grant_type=password", { email: $("eposta").value.trim(), password: $("sifre").value });
+      $("sifre").value = "";
+      token = session.access_token;
+      const details = await call("GET", "/oauth/authorizations/" + encodeURIComponent(id));
+      if (details.redirect_url) return leave(details);   // daha önce izin verilmiş
+      $("ad").textContent = details.client.name || "Adsız uygulama";
+      $("hesap").textContent = details.user.email;
+      $("adres").textContent = safe(details.redirect_uri).host;
+      $("baslik").textContent = "İzin veriyor musun?";
+      $("giris").hidden = true;
+      $("izin").hidden = false;
+    });
+  });
+  const decide = (action) => work(async () => leave(await call("POST", "/oauth/authorizations/" + encodeURIComponent(id) + "/consent", { action })));
+  $("ver").addEventListener("click", () => decide("approve"));
+  $("reddet").addEventListener("click", () => decide("deny"));
+})();
+</script>
+</body>
+</html>
